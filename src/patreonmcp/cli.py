@@ -321,7 +321,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         format="%(levelname)s %(name)s: %(message)s",
     )
     try:
-        mcp = create_server(settings)
+        from .oauth_resource import oauth_options
+
+        oauth = oauth_options() if args.transport == "streamable-http" else None
+        mcp = create_server(settings, oauth=oauth)
     except ConfigError as exc:
         print(f"patreonmcp: {exc}", file=sys.stderr)
         return 2
@@ -332,7 +335,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         import uvicorn
 
         app = mcp.streamable_http_app(host=args.host)
-        if settings.http_bearer_token:
+        if settings.http_bearer_token and not oauth:
             app = BearerAuthMiddleware(app, settings.http_bearer_token)
         uvicorn.run(
             app,
