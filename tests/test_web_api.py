@@ -444,3 +444,15 @@ async def test_campaign_resolution_can_use_included_campaign() -> None:
     page = await api.list_drafts()
     await client.aclose()
     assert page.posts == []
+
+
+def test_html_post_payload_contains_prosemirror_json() -> None:
+    from patreonmcp.web_api import _rich_text_document
+    doc = _rich_text_document('<h2>The Real Djedi</h2><p>Read <a href="https://example.org">source</a> and <strong>reflect</strong>.</p>')
+    assert doc["type"] == "doc"
+    assert doc["content"][0]["type"] == "heading"
+    assert doc["content"][0]["attrs"]["level"] == 2
+    para = doc["content"][1]
+    assert any("marks" in node and any(m["type"] == "link" for m in node["marks"]) for node in para["content"])
+    assert any("marks" in node and any(m["type"] == "bold" for m in node["marks"]) for node in para["content"])
+
