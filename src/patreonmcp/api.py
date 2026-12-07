@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ipaddress
+import json
+import html
 import re
 import socket
 from collections.abc import Mapping, Sequence
@@ -519,6 +521,64 @@ def _normalize_member(
     )
 
 
+
+def _json_content_to_html(raw: str) -> str | None:
+    """Render the post editor's ProseMirror payload, preserving inline image URLs."""
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+
+    def walk(node: Any) -> str:
+        if not isinstance(node, dict):
+            return ""
+        kind = node.get("type")
+        attrs = node.get("attrs") or {}
+        if not isinstance(attrs, dict):
+            attrs = {}
+        if kind == "text":
+            rendered = html.escape(str(node.get("text", "")))
+            for mark in reversed(node.get("marks") or []):
+                if not isinstance(mark, dict):
+                    continue
+                typ = mark.get("type")
+                if typ == "link":
+                    link_attrs = mark.get("attrs") or {}
+                    href = link_attrs.get("href", "") if isinstance(link_attrs, dict) else ""
+                    if isinstance(href, str) and href.startswith(("https://", "http://")):
+                        rendered = '<a href="' + html.escape(href, quote=True) + '">' + rendered + "</a>"
+                elif typ in {"bold", "strong"}:
+                    rendered = "<strong>" + rendered + "</strong>"
+                elif typ in {"italic", "em"}:
+                    rendered = "<em>" + rendered + "</em>"
+            return rendered
+        if kind == "image":
+            src = attrs.get("src", "")
+            if not isinstance(src, str) or not src.startswith("https://"):
+                return ""
+            media_id = attrs.get("media_id")
+            mid = ' data-media-id="' + html.escape(str(media_id), quote=True) + '"' if media_id else ""
+            alt = html.escape(str(attrs.get("alt") or ""), quote=True)
+            return '<img src="' + html.escape(src, quote=True) + '" alt="' + alt + '"' + mid + ">"
+        if kind == "hardBreak":
+            return "\n"
+        body = "".join(walk(child) for child in (node.get("content") or []))
+        if kind == "paragraph":
+            return "<p>" + body + "</p>"
+        if kind == "heading":
+            level = attrs.get("level", 2)
+            level = level if level in (1, 2, 3, 4, 5, 6) else 2
+            return f"<h{level}>" + body + f"</h{level}>"
+        if kind == "horizontalRule":
+            return "<hr>"
+        return body
+
+    return walk(data)
+
+
+
 def _normalize_post(
     resource: Mapping[str, Any],
     index: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
@@ -542,6 +602,8 @@ def _normalize_post(
                     access_rule_types.append(str(rule_type))
     embed_data = attrs.get("embed_data")
     content = attrs.get("content")
+    if not content and isinstance(attrs.get("content_json_string"), str):
+        content = _json_content_to_html(attrs["content_json_string"])
     content_truncated = False
     if isinstance(content, str) and len(content) > MAX_POST_CONTENT_CHARS:
         content = content[:MAX_POST_CONTENT_CHARS]
