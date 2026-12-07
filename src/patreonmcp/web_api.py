@@ -142,6 +142,19 @@ class _RichTextParser(HTMLParser):
                 href = dict(attrs).get("href", "") or ""
                 if href.startswith(("https://", "http://")):
                     self.marks.append({"type": "link", "attrs": {"href": href}})
+        elif tag == "img":
+            image_attrs = dict(attrs)
+            src = image_attrs.get("src", "") or ""
+            if src.startswith("https://"):
+                self._finish()
+                self.nodes.append({
+                    "type": "image",
+                    "attrs": {
+                        "src": src,
+                        "alt": (image_attrs.get("alt") or "")[:500],
+                        "title": image_attrs.get("title") or None,
+                    },
+                })
         elif tag == "hr":
             self._finish()
             self.nodes.append({"type": "horizontalRule"})
