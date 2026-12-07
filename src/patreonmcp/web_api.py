@@ -13,6 +13,7 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import urlparse
 
@@ -99,6 +100,82 @@ def _plain_text_document(text: str) -> dict[str, Any]:
         if index < len(parts) - 1:
             nodes.append({"type": "hardBreak"})
     return {"type": "doc", "content": [{"type": "paragraph", "content": nodes}]}
+
+
+
+class _RichTextParser(HTMLParser):
+    """Convert safe editorial HTML into Patreon's ProseMirror JSON document."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.nodes: list[dict[str, Any]] = []
+        self.block: dict[str, Any] | None = None
+        self.marks: list[dict[str, Any]] = []
+
+    def _finish(self) -> None:
+        if self.block is not None:
+            self.nodes.append(self.block)
+            self.block = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag = tag.lower()
+        if tag in {"p", "h1", "h2", "h3", "blockquote", "li"}:
+            self._finish()
+            self.block = {
+                "type": "heading" if tag.startswith("h") else "paragraph",
+                "content": [],
+            }
+            if tag.startswith("h"):
+                self.block["attrs"] = {"level": int(tag[1])}
+            if tag == "li":
+                self.handle_data("• ")
+        elif tag == "br":
+            if self.block is None:
+                self.block = {"type": "paragraph", "content": []}
+            self.block["content"].append({"type": "hardBreak"})
+        elif tag in {"strong", "b", "em", "i", "a"}:
+            if tag in {"strong", "b"}:
+                self.marks.append({"type": "bold"})
+            elif tag in {"em", "i"}:
+                self.marks.append({"type": "italic"})
+            else:
+                href = dict(attrs).get("href", "") or ""
+                if href.startswith(("https://", "http://")):
+                    self.marks.append({"type": "link", "attrs": {"href": href}})
+        elif tag == "hr":
+            self._finish()
+            self.nodes.append({"type": "horizontalRule"})
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if tag in {"p", "h1", "h2", "h3", "blockquote", "li"}:
+            self._finish()
+        elif tag in {"strong", "b", "em", "i", "a"}:
+            typ = {"strong": "bold", "b": "bold", "em": "italic", "i": "italic", "a": "link"}[tag]
+            for i in range(len(self.marks) - 1, -1, -1):
+                if self.marks[i]["type"] == typ:
+                    self.marks.pop(i)
+                    break
+
+    def handle_data(self, data: str) -> None:
+        if not data:
+            return
+        if self.block is None:
+            self.block = {"type": "paragraph", "content": []}
+        node: dict[str, Any] = {"type": "text", "text": data}
+        if self.marks:
+            node["marks"] = [dict(m) for m in self.marks]
+        self.block["content"].append(node)
+
+    def result(self) -> dict[str, Any]:
+        self._finish()
+        return {"type": "doc", "content": self.nodes}
+
+
+def _rich_text_document(value: str) -> dict[str, Any]:
+    parser = _RichTextParser()
+    parser.feed(value)
+    return parser.result()
 
 
 def _parse_cookie_header(raw: str, domain: str) -> httpx2.Cookies:
@@ -529,10 +606,11 @@ class PatreonWebAPI:
             normalized_content = content.replace("\r\n", "\n").replace("\r", "\n")
             if allow_html:
                 attributes["content"] = normalized_content
-                if "<" not in normalized_content and ">" not in normalized_content:
-                    attributes["content_json_string"] = json.dumps(
-                        _plain_text_document(normalized_content)
-                    )
+                attributes["content_json_string"] = json.dumps(
+                    _rich_text_document(normalized_content)
+                    if "<" in normalized_content
+                    else _plain_text_document(normalized_content)
+                )
             else:
                 attributes["content"] = html.escape(normalized_content)
                 attributes["content_json_string"] = json.dumps(
