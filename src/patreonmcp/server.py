@@ -134,6 +134,7 @@ def create_server(
     *,
     api: PatreonAPI | None = None,
     web_api: PatreonWebAPI | None = None,
+    oauth: dict | None = None,
 ) -> MCPServer:
     """Build the MCP server. Tests may inject preconfigured API objects."""
 
@@ -184,6 +185,7 @@ def create_server(
         instructions=INSTRUCTIONS,
         version=__version__,
         lifespan=lifespan,
+        **(oauth or {}),
     )
     logging.getLogger("httpx2").setLevel(logging.WARNING)
     logging.getLogger("httpcore2").setLevel(logging.WARNING)
