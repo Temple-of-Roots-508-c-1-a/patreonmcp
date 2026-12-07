@@ -456,3 +456,12 @@ def test_html_post_payload_contains_prosemirror_json() -> None:
     assert any("marks" in node and any(m["type"] == "link" for m in node["marks"]) for node in para["content"])
     assert any("marks" in node and any(m["type"] == "bold" for m in node["marks"]) for node in para["content"])
 
+
+
+def test_html_image_is_preserved_as_prosemirror_node() -> None:
+    from patreonmcp.web_api import _rich_text_document
+    doc = _rich_text_document('<p>Before</p><img src="https://substack-post-media.s3.amazonaws.com/public/images/example.png" alt="Djed pillar"><p>After</p>')
+    assert [node["type"] for node in doc["content"]] == ["paragraph", "image", "paragraph"]
+    assert doc["content"][1]["attrs"]["src"].startswith("https://substack-post-media")
+    assert doc["content"][1]["attrs"]["alt"] == "Djed pillar"
+
