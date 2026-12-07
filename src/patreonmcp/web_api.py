@@ -502,6 +502,7 @@ class PatreonWebAPI:
     POST_FIELDS = (
         "title",
         "content",
+        "content_json_string",
         "post_type",
         "published_at",
         "scheduled_for",
