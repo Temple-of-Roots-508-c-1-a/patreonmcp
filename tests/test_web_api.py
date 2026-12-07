@@ -465,3 +465,23 @@ def test_html_image_is_preserved_as_prosemirror_node() -> None:
     assert doc["content"][1]["attrs"]["src"].startswith("https://substack-post-media")
     assert doc["content"][1]["attrs"]["alt"] == "Djed pillar"
 
+
+
+def test_json_content_readback_preserves_image_urls_and_media_ids() -> None:
+    from patreonmcp.api import _normalize_post
+    payload = {
+        "type": "doc",
+        "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "A short intro"}]},
+            {"type": "image", "attrs": {"src": "https://example.com/img.png", "media_id": "123"}},
+        ],
+    }
+    post = _normalize_post({
+        "type": "post",
+        "id": "7",
+        "attributes": {"content": None, "content_json_string": json.dumps(payload)},
+    })
+    assert "A short intro" in (post.content or "")
+    assert 'src="https://example.com/img.png"' in (post.content or "")
+    assert 'data-media-id="123"' in (post.content or "")
+
